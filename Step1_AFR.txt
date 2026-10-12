@@ -1,0 +1,124 @@
+###### AFR pTDT ########
+#merging two batches
+
+B14_DIR=/sc/arion/projects/mahjani/Projects/Zeynep/spark/gwas_new/batch1_4/geno_impute/afr
+B59_DIR=/sc/arion/projects/mahjani/Projects/Zeynep/spark/gwas_new/batch5_9/geno_impute/afr
+
+B14=$B14_DIR/afr_gwas_final
+B59=$B59_DIR/afr_gwas_final
+
+
+# 1) Quick sanity checks
+
+module load plink/2.0dev060421 
+
+plink2 --bfile "$B14" --snps-only just-acgt --rm-dup exclude-all --make-bed --out "b14.acgt_afr"
+plink2 --bfile "$B59" --snps-only just-acgt --rm-dup exclude-all --make-bed --out "b59.acgt_afr"
+
+plink2 --bfile /sc/arion/scratch/asgelz01/b14.acgt_afr  \
+      --set-all-var-ids @:# \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/b14.posid_afr
+
+plink2 --bfile /sc/arion/scratch/asgelz01/b59.acgt_afr  \
+      --set-all-var-ids @:# \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/b59.posid_afr
+
+module purge
+module load plink/1.90
+
+
+plink --bfile /sc/arion/scratch/asgelz01/b14.posid_afr \
+      --bmerge /sc/arion/scratch/asgelz01/b59.posid_afr.bed \
+               /sc/arion/scratch/asgelz01/b59.posid_afr.bim \
+               /sc/arion/scratch/asgelz01/b59.posid_afr.fam \
+      --merge-mode 6 \
+      --out /sc/arion/scratch/asgelz01/step1_afr
+
+plink --bfile /sc/arion/scratch/asgelz01/b59.posid_afr \
+       --exclude /sc/arion/scratch/asgelz01/step1_afr.missnp \
+       --make-bed \
+       --out /sc/arion/scratch/asgelz01/b59_afr.clean
+
+plink --bfile /sc/arion/scratch/asgelz01/b14.posid_afr \
+       --exclude /sc/arion/scratch/asgelz01/step1_afr.missnp \
+       --make-bed \
+       --out /sc/arion/scratch/asgelz01/b14_afr.clean
+
+plink --bfile /sc/arion/scratch/asgelz01/b14_afr.clean \
+      --bmerge /sc/arion/scratch/asgelz01/b59_afr.clean.bed /sc/arion/scratch/asgelz01/b59_afr.clean.bim /sc/arion/scratch/asgelz01/b59_afr.clean.fam \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/afr_merged
+
+
+#####QC
+# Step 1: SNP missingness filter
+plink --bfile afr_merged --geno 0.05 --make-bed --out afr_step1_filtered_geno
+
+# Step 2: Call rate filtering
+plink --bfile afr_step1_filtered_geno \
+       --mind 0.05 \
+       --make-bed \
+       --out afr_step2_geno_mind
+
+awk -F',' 'NR>1 {
+  gsub(/"/, "", $5);                       # strip quotes if any
+  sex = ($5 == "Male") ? 1 : ($5 == "Female") ? 2 : 0;
+  if (sex > 0) print $2, $1, sex;         # FID = family_sf_id, IID = subject_sp_id
+}' core_descriptive_variables-2026-03-23.csv \
+  > update_sex_from_metadata.txt
+
+plink --bfile afr_step2_geno_mind \
+       --update-sex update_sex_from_metadata.txt \
+       --make-bed \
+       --out afr_step2_updated_sex
+
+plink --bfile afr_step2_updated_sex \
+       --not-chr X Y MT \
+       --make-bed \
+       --out afr_auto_preQC
+
+# Step 3: MAF filter
+plink --bfile afr_auto_preQC --maf 0.01 --hwe 1e-6 --make-bed --out afr_step3_QC
+
+# Step 4: Heterozygosity check
+plink --bfile afr_step3_QC --het --out afr_het_check
+
+# After running R: output FID IID of outliers to v1_afr_fail-het_pruned.txt
+# Then:
+plink --bfile afr_step3_QC --remove afr_fail-het.txt --make-bed --out afr_step4_QC
+
+module load plink/2.0dev060421 
+plink2 \
+  --bfile afr_step4_QC \
+  --recover-var-ids all_hg38.pvar.zst partial \
+  --make-bed \
+  --out afr_final_rsid
+
+#pedigree relationships
+plink --bfile afr_step4_QC \
+      --genome \
+      --min 0.185 \
+      --out afr_related
+
+head afr_related.genome
+
+#Mendelian checks
+plink --bfile afr_step4_QC \
+      --mendel \
+      --out afr_mendel
+
+head afr_mendel.imendel
+head afr_mendel.fmendel
+head afr_mendel.lmendel
+
+#check how many errors there are overall:
+awk 'NR>1 {sum+=$3} END {print sum}' afr_mendel.lmendel
+
+#inspect the worst SNPs:
+sort -k3,3nr afr_mendel.lmendel | head
+
+#For individuals:
+sort -k3,3nr afr_mendel.imendel | head
+

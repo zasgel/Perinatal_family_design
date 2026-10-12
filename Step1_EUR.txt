@@ -1,0 +1,122 @@
+###### EUR pTDT ########
+#merging two batches
+
+B14_DIR=/sc/arion/projects/mahjani/Projects/Zeynep/spark/gwas_new/batch1_4/geno_impute/nfe
+B59_DIR=/sc/arion/projects/mahjani/Projects/Zeynep/spark/gwas_new/batch5_9/geno_impute/nfe
+
+B14=$B14_DIR/nfe_gwas_final
+B59=$B59_DIR/nfe_gwas_final
+
+# 1) Quick sanity checks
+
+module load plink/2.0dev060421 
+
+plink2 --bfile "$B14" --snps-only just-acgt --rm-dup exclude-all --make-bed --out b14.acgt_eur
+plink2 --bfile "$B59" --snps-only just-acgt --rm-dup exclude-all --make-bed --out b59.acgt_eur
+
+
+
+plink2 --bfile /sc/arion/scratch/asgelz01/b14.acgt_eur  \
+      --set-all-var-ids @:# \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/b14_eur.posid
+
+plink2 --bfile /sc/arion/scratch/asgelz01/b59.acgt_eur  \
+      --set-all-var-ids @:# \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/b59_eur.posid
+
+module purge
+module load plink/1.90
+
+plink --bfile /sc/arion/scratch/asgelz01/b14_eur.posid \
+      --bmerge /sc/arion/scratch/asgelz01/b59_eur.posid.bed \
+               /sc/arion/scratch/asgelz01/b59_eur.posid.bim \
+               /sc/arion/scratch/asgelz01/b59_eur.posid.fam \
+      --merge-mode 6 \
+      --out /sc/arion/scratch/asgelz01/step1_eur
+
+plink --bfile /sc/arion/scratch/asgelz01/b59_eur.posid \
+       --exclude /sc/arion/scratch/asgelz01/step1_eur.missnp \
+       --make-bed \
+       --out /sc/arion/scratch/asgelz01/b59_eur.clean
+
+plink --bfile /sc/arion/scratch/asgelz01/b14_eur.posid \
+       --exclude /sc/arion/scratch/asgelz01/step1_eur.missnp \
+       --make-bed \
+       --out /sc/arion/scratch/asgelz01/b14_eur.clean
+
+plink --bfile /sc/arion/scratch/asgelz01/b14_eur.clean \
+      --bmerge /sc/arion/scratch/asgelz01/b59_eur.clean.bed /sc/arion/scratch/asgelz01/b59_eur.clean.bim /sc/arion/scratch/asgelz01/b59_eur.clean.fam \
+      --make-bed \
+      --out /sc/arion/scratch/asgelz01/eur_merged
+
+###QC
+
+# Step 1: SNP missingness filter
+plink --bfile eur_merged --geno 0.05 --make-bed --out eur_step1_filtered_geno
+
+# Step 2: Call rate filtering
+plink --bfile eur_step1_filtered_geno \
+       --mind 0.05 \
+       --make-bed \
+       --out eur_step2_geno_mind
+
+
+plink --bfile eur_step2_geno_mind \
+       --update-sex /hpc/users/asgelz01/SPARK/update_sex_from_metadata.txt \
+       --make-bed \
+       --out eur_step2_updated_sex
+
+plink --bfile eur_step2_updated_sex \
+       --not-chr X Y MT \
+       --make-bed \
+       --out eur_auto_preQC
+
+# Step 3: MAF filter
+plink --bfile eur_auto_preQC --maf 0.01 --hwe 1e-6 --make-bed --out eur_step3_QC
+
+# Step 4: Heterozygosity check
+plink --bfile eur_step3_QC --het --out eur_het_check
+
+# After running R: output FID IID of outliers to eur_fail-het.txt
+# Then:
+plink --bfile eur_step3_QC --remove eur_fail-het.txt --make-bed --out eur_step4_QC
+
+module load plink/2.0dev060421 
+plink2 \
+  --bfile eur_step4_QC \
+  --recover-var-ids all_hg38.pvar.zst partial \
+  --make-bed \
+  --out eur_final_rsid
+
+#pedigree relationships
+plink --bfile eur_step4_QC \
+      --genome \
+      --min 0.185 \
+      --out eur_related
+
+head eur_related.genome
+
+#Mendelian checks
+plink --bfile eur_step4_QC \
+      --mendel \
+      --out eur_mendel
+
+head eur_mendel.imendel
+head eur_mendel.fmendel
+head eur_mendel.lmendel
+
+#check how many errors there are overall:
+awk 'NR>1 {sum+=$5} END {print sum}' eur_mendel.lmendel
+
+#inspect the worst SNPs:
+sort -k5,5nr eur_mendel.lmendel | head
+
+#For individuals:
+sort -k6,6nr eur_mendel.imendel | head
+
+
+
+--bfile eur_step4_QC --king-table-filter 0.0442 --make-king-table rel-check --out eur_king_withinFID
+

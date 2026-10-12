@@ -1,0 +1,78 @@
+#!/bin/bash
+#BSUB -J clump_all
+#BSUB -P acc_mahjani
+#BSUB -q premium
+#BSUB -n 4
+#BSUB -R "span[hosts=1]"
+#BSUB -R "rusage[mem=16000]"
+#BSUB -M 16000
+#BSUB -W 4:00
+#BSUB -oo clump_all.%J.out
+#BSUB -eo clump_all.%J.err
+
+cd /sc/arion/work/asgelz01/sumstats || exit 1
+
+module load plink/1.90
+
+BFILE=/sc/arion/scratch/asgelz01/eur_unrelated
+OUTDIR=/sc/arion/scratch/asgelz01/clumped
+mkdir -p "${OUTDIR}"
+
+# extract target SNPs once outside the loop
+cut -f2 "${BFILE}.bim" | sort > "${OUTDIR}/target_snps.txt"
+echo "Total SNPs in target bfile: $(wc -l < "${OUTDIR}/target_snps.txt")"
+
+# trait : sumstat file : p1 threshold
+declare -A SUMSTATS
+SUMSTATS[GD]="Gestational_diabetes_prscs_sumstats_se.txt:5e-8"
+SUMSTATS[BW]="Birth_weight_prscs_sumstats_se.txt:5e-8"
+SUMSTATS[GestD]="GestDuration_prscs_sumstats_se.txt:5e-6"
+SUMSTATS[Rubella]="Rubella_prscs_sumstats_se.txt:5e-6"
+SUMSTATS[MG]="Meningitis_prscs_sumstats_se.txt:5e-6"
+SUMSTATS[TBI]="TBI_prscs_sumstats_se.txt:5e-6"
+
+
+for trait in GD BW GestD Rubella MG TBI; do
+    entry="${SUMSTATS[$trait]}"
+    file="${entry%%:*}"
+    pthresh="${entry##*:}"
+
+    echo "==============================="
+    echo "Clumping: ${trait} at p < ${pthresh}"
+    echo "==============================="
+
+    n_hits=$(awk -v p="${pthresh}" 'NR>1 && $7+0 < p+0' "${file}" | wc -l)
+    echo "  GWAS hits at ${pthresh}: ${n_hits}"
+
+    if [ "${n_hits}" -eq 0 ]; then
+        echo "  WARNING: no hits found for ${trait} at ${pthresh} -- skipping"
+        continue
+    fi
+
+    awk -v p="${pthresh}" 'NR>1 && $7+0 < p+0 {print $1}' "${file}" | sort > "${OUTDIR}/${trait}_hits_snps.txt"
+    overlap=$(comm -12 "${OUTDIR}/${trait}_hits_snps.txt" "${OUTDIR}/target_snps.txt" | wc -l)
+    echo "  SNPs passing threshold AND in target: ${overlap}"
+
+    plink \
+        --bfile "${BFILE}" \
+        --clump "${file}" \
+        --clump-p1 "${pthresh}" \
+        --clump-p2 1 \
+        --clump-r2 0.01 \
+        --clump-kb 10000 \
+        --clump-snp-field SNP \
+        --clump-field P \
+        --threads 4 \
+        --out "${OUTDIR}/${trait}_clumped"
+
+    if [ -f "${OUTDIR}/${trait}_clumped.clumped" ]; then
+        n=$(awk 'NR>1' "${OUTDIR}/${trait}_clumped.clumped" | wc -l)
+        echo "  Independent instruments after clumping: ${n}"
+    else
+        echo "  WARNING: no clumped output for ${trait}"
+    fi
+
+    rm -f "${OUTDIR}/${trait}_hits_snps.txt"
+done
+
+echo "=== Done ==="

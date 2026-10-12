@@ -1,0 +1,47 @@
+
+module load plink/1.90
+
+for POP in eur afr amr; do
+
+  echo "=== ${POP} ==="
+
+  # 1. Extract complete trios where both parents are present in genotype data
+  awk 'NR==FNR {ids[$1]=1; next} \
+    ($3!=0 && $4!=0 && ($3 in ids) && ($4 in ids)) \
+    {print $1, $2, $3, $4}' \
+    <(awk '{print $2}' ${POP}_final_rsid.fam) \
+    ${POP}_final_rsid.fam \
+    > ${POP}_ptdt_trios.txt
+
+  echo "  Complete trios: $(wc -l < ${POP}_ptdt_trios.txt)"
+
+  # 2. Get unique IDs for all trio members (proband + father + mother)
+  awk '{print $2; print $3; print $4}' ${POP}_ptdt_trios.txt \
+    | sort -u > ${POP}_ptdt_ids.txt
+
+  echo "  Unique individuals: $(wc -l < ${POP}_ptdt_ids.txt)"
+
+  # 3. Build plink keep file (FID IID) for all trio members
+  awk 'NR==FNR {keep[$1]=1; next} ($2 in keep) {print $1, $2}' \
+    ${POP}_ptdt_ids.txt \
+    ${POP}_final_rsid.fam \
+    > ${POP}_ptdt_keep.txt
+
+  echo "  Keep file lines: $(wc -l < ${POP}_ptdt_keep.txt)"
+
+  # 4. Extract trio individuals from genotype data
+  plink \
+    --bfile ${POP}_final_rsid \
+    --keep ${POP}_ptdt_keep.txt \
+    --make-bed \
+    --threads 8 \
+    --out ${POP}_ptdt_only
+
+  echo ""
+done
+
+# 5. Sanity check
+for POP in eur afr amr; do
+  echo "=== ${POP} bim head ==="
+  head -3 ${POP}_ptdt_only.bim
+done
