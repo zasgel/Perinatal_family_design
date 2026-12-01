@@ -1,7 +1,6 @@
 # ============================================================
 # Within-siblings PRS → ASD analysis — per ancestry + Stouffer meta
 # Full-sibling families discordant for ASD; one PRS per trait
-# Mirrors the structure of the perinatal within-sibling script.
 # ============================================================
 .libPaths(c("/hpc/users/asgelz01/R/libs", .libPaths()))
 
