@@ -1,0 +1,79 @@
+#!/bin/bash
+#BSUB -J extract_mr_snps
+#BSUB -P acc_mahjani
+#BSUB -q premium
+#BSUB -n 8
+#BSUB -R "span[hosts=1]"
+#BSUB -R "rusage[mem=32000]"
+#BSUB -M 32000
+#BSUB -W 6:00
+#BSUB -oo extract_mr_snps.%J.out
+#BSUB -eo extract_mr_snps.%J.err
+
+cd /sc/arion/scratch/asgelz01
+module load plink/1.90
+
+CLUMP_DIR=/sc/arion/scratch/asgelz01/clumped
+OUTDIR=/sc/arion/scratch/asgelz01/mr_snp_dosages
+mkdir -p "${OUTDIR}"
+
+declare -A CLUMP_FILES
+CLUMP_FILES[BW]="BW_clumped.clumped"
+CLUMP_FILES[GD]="GD_clumped.clumped"
+CLUMP_FILES[MG]="MG_clumped.clumped"
+CLUMP_FILES[GestD]="GestD_clumped.clumped"
+CLUMP_FILES[Rubella]="Rubella_clumped.clumped"
+CLUMP_FILES[TBI]="TBI_clumped.clumped"
+
+declare -A BFILES
+BFILES[EUR]="/sc/arion/scratch/asgelz01/eur_final_rsid"
+BFILES[AFR]="/sc/arion/scratch/asgelz01/afr_final_rsid"
+BFILES[AMR]="/sc/arion/scratch/asgelz01/amr_final_rsid"
+
+for trait in BW GD MG GestD Rubella TBI; do
+    clump_file="${CLUMP_DIR}/${CLUMP_FILES[$trait]}"
+
+    if [ ! -f "${clump_file}" ]; then
+        echo "Missing clumped file for ${trait}, skipping"
+        continue
+    fi
+
+    awk 'NR>1 && NF>=3 {print $3}' "${clump_file}" > "${OUTDIR}/${trait}_snps.txt"
+
+    n_snps=$(wc -l < "${OUTDIR}/${trait}_snps.txt")
+    echo "${trait}: ${n_snps} clumped SNPs"
+
+    if [ "${n_snps}" -eq 0 ]; then
+        continue
+    fi
+
+    for anc in EUR AFR AMR; do
+        bfile="${BFILES[$anc]}"
+
+        # overlap check
+        cut -f2 "${bfile}.bim" | sort > "${OUTDIR}/${trait}_${anc}_bim_snps.txt"
+        sort "${OUTDIR}/${trait}_snps.txt" > "${OUTDIR}/${trait}_${anc}_target_snps.txt"
+
+        n_overlap=$(comm -12 \
+          "${OUTDIR}/${trait}_${anc}_target_snps.txt" \
+          "${OUTDIR}/${trait}_${anc}_bim_snps.txt" | wc -l)
+
+        echo "  ${trait} ${anc}: ${n_overlap} overlapping SNPs"
+
+        if [ "${n_overlap}" -eq 0 ]; then
+            echo "  Skipping ${trait} ${anc}: no overlapping SNPs"
+            rm -f "${OUTDIR}/${trait}_${anc}_bim_snps.txt" "${OUTDIR}/${trait}_${anc}_target_snps.txt"
+            continue
+        fi
+
+        plink \
+          --bfile "${bfile}" \
+          --extract "${OUTDIR}/${trait}_snps.txt" \
+          --recode A \
+          --out "${OUTDIR}/${trait}_${anc}"
+
+        rm -f "${OUTDIR}/${trait}_${anc}_bim_snps.txt" "${OUTDIR}/${trait}_${anc}_target_snps.txt"
+    done
+done
+
+echo "Done"

@@ -1,0 +1,115 @@
+#####MR
+
+
+Sub < EUR_filter.txt
+
+bsub < clump_all.txt
+
+bsub < extract_mr_snps.txt
+
+#!/usr/bin/env Rscript
+
+suppressPackageStartupMessages({
+  library(data.table)
+  library(dplyr)
+  library(fixest)
+  library(broom)
+})
+
+# --- Configuration ---
+base_dir <- "/sc/arion/scratch/asgelz01"
+dosage_dir <- file.path(base_dir, "mr_snp_dosages")
+out_dir <- file.path(base_dir, "mr_within_family_snp_effects")
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+meta_path <- file.path(base_dir, "SPARK.iWES_v3.2024_08.sample_metadata.tsv")
+traits <- c("BW", "GD", "MG", "GestD", "Rubella", "TBI")
+ancestries <- c("EUR", "AFR", "AMR")
+
+# --- Metadata Prep ---
+meta <- fread(meta_path)
+meta <- meta[, .(IID = as.character(spid), FID = as.character(sfid), sex, asd, batch)]
+meta[, ASD := fifelse(asd %in% c("TRUE", "True", "1", TRUE), 1,
+               fifelse(asd %in% c("FALSE", "False", "0", FALSE), 0, NA_real_))]
+
+
+# --- Regression Helper ---
+fit_one_snp <- function(df, snp_col) {
+  tmp <- df[, .(FID, IID, ASD, sex, batch, snp = get(snp_col))]
+  tmp <- tmp[complete.cases(tmp)]
+
+  # Within-family requirement
+  fam_sizes <- tmp[, .N, by = FID]
+  tmp <- tmp[FID %in% fam_sizes[N >= 2, FID]]
+  if (nrow(tmp) == 0) return(NULL)
+
+  # Centering SNP dosage within family
+  tmp[, snp_mean := mean(snp, na.rm = TRUE), by = FID]
+  tmp[, snp_within := snp - snp_mean]
+
+  if (sd(tmp$snp_within, na.rm = TRUE) == 0) return(NULL)
+
+  # Categorical safety and clustering
+  tmp[, `:=`(batch = as.factor(batch), sex = as.factor(sex))]
+
+  fit <- tryCatch(
+    feols(ASD ~ snp_within + sex + batch | FID, data = tmp, cluster = ~FID),
+    error = function(e) NULL
+  )
+
+  if (is.null(fit)) return(NULL)
+
+  td <- tidy(fit)
+  td <- td[td$term == "snp_within", ]
+  if (nrow(td) == 0) return(NULL)
+
+  data.table(
+    SNP_raw = snp_col,
+    beta.outcome = td$estimate,
+    se.outcome = td$std.error,
+    pval.outcome = td$p.value
+  )
+}
+
+# --- Execution Loop ---
+for (trait in traits) {
+  trait_res <- list()
+
+  for (anc in ancestries) {
+    raw_file <- file.path(dosage_dir, paste0(trait, "_", anc, ".raw"))
+    if (!file.exists(raw_file)) next
+
+    cat("Processing:", trait, "[", anc, "]\n")
+    x <- fread(raw_file)
+    x[, `:=`(FID = as.character(FID), IID = as.character(IID))]
+
+    dat <- merge(x, meta[, .(FID, IID, ASD, sex, batch)], by = c("FID", "IID"))
+    dat[, ancestry := anc]
+
+    snp_cols <- names(dat)[grepl("_[ACGT]$", names(dat))]
+    if (length(snp_cols) == 0) next
+
+    anc_list <- lapply(snp_cols, function(s) fit_one_snp(dat, s))
+    
+    # --- CRASH PROTECTION ADDED HERE ---
+    anc_res <- rbindlist(anc_list, fill = TRUE, use.names = TRUE)
+    if (is.null(anc_res) || nrow(anc_res) == 0) {
+      cat("  No valid within-family variation for", trait, "[", anc, "]. Skipping.\n")
+      next
+    }
+
+    # Meta-data assignment inside the ancestry loop
+    anc_res[, `:=`(trait = trait, ancestry = anc)]
+    anc_res[, c("SNP", "effect_allele_spark") := tstrsplit(SNP_raw, "_", fixed=TRUE)]
+    trait_res[[anc]] <- anc_res
+  }
+
+  all_anc_res <- rbindlist(trait_res, fill = TRUE)
+  if (nrow(all_anc_res) > 0) {
+    fwrite(all_anc_res, 
+           file.path(out_dir, paste0(trait, "_within_family_snp_outcome.tsv")), 
+           sep = "\t")
+  }
+}
+
+bsub < MR_script_new.txt

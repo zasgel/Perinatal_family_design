@@ -1,0 +1,113 @@
+source /sc/arion/scratch/asgelz01/ptdt/ptdt_env/bin/activate
+
+for TRAIT in MG BW GD GestDuration PB Rubella TBI; do
+  python ptdt/ptdt.py \
+    --prs /sc/arion/scratch/asgelz01/ptdt_pooled/prs_${TRAIT}_POOLED.txt \
+    --structure /sc/arion/scratch/asgelz01/ptdt_pooled/structure_${TRAIT}_POOLED.txt \
+    --quad \
+    --out /sc/arion/scratch/asgelz01/ptdt_pooled/ptdt_${TRAIT}_POOLED
+done
+
+#####
+library(data.table)
+
+out_dir <- "/sc/arion/scratch/asgelz01/ptdt_pooled"
+traits  <- c("MG", "BW", "GD", "PB", "Rubella", "TBI")
+
+results <- lapply(traits, function(trait) {
+
+  f <- file.path(out_dir, paste0("ptdt_", trait, "_POOLED.ptdt.result"))
+  lines <- readLines(f)
+
+  # lines 1-4: proband block, lines 5-7: sibling block (note typo "Sibiling" in file)
+  proband_mean <- as.numeric(sub("pTDT mean: ([0-9E.+-]+) SD", "\\1", lines[2]))
+  proband_se   <- as.numeric(sub("pTDT SE: ([0-9E.+-]+) SD",   "\\1", lines[3]))
+  proband_p    <- as.numeric(sub("pTDT pvalue: ([0-9E.+-]+)",   "\\1", lines[4]))
+
+  sib_mean <- as.numeric(sub("pTDT mean: ([0-9E.+-]+) SD", "\\1", lines[7]))
+  sib_se   <- as.numeric(sub("pTDT SE: ([0-9E.+-]+) SD",   "\\1", lines[8]))
+  sib_p    <- as.numeric(sub("pTDT pvalue: ([0-9E.+-]+)",   "\\1", lines[9]))
+
+  data.table(
+    trait          = trait,
+    proband_mean   = proband_mean,
+    proband_se     = proband_se,
+    proband_pvalue = proband_p,
+    sibling_mean   = sib_mean,
+    sibling_se     = sib_se,
+    sibling_pvalue = sib_p
+  )
+})
+
+dt <- rbindlist(results)
+
+# FDR correction separately for probands and siblings
+dt[, proband_FDR := p.adjust(proband_pvalue, method = "BH")]
+dt[, sibling_FDR := p.adjust(sibling_pvalue, method = "BH")]
+
+print(dt)
+
+fwrite(dt,
+  file = file.path(out_dir, "ptdt_POOLED_all_traits.txt"),
+  sep = "\t", quote = FALSE
+)
+
+cat("Saved to:", file.path(out_dir, "ptdt_POOLED_all_traits.txt"), "\n")
+
+
+##################SENSITIVITY##############################
+mkdir -p /sc/arion/scratch/asgelz01/ptdt_pooled/sensitivity
+source /sc/arion/scratch/asgelz01/ptdt/ptdt_env/bin/activate
+
+for TRAIT in MG BW GD PB Rubella TBI; do
+  python ptdt/ptdt.py \
+    --prs /sc/arion/scratch/asgelz01/ptdt_pooled/prs_${TRAIT}_POOLED_oneproband.txt \
+    --structure /sc/arion/scratch/asgelz01/ptdt_pooled/structure_${TRAIT}_POOLED_oneproband.txt \
+    --quad \
+    --out /sc/arion/scratch/asgelz01/ptdt_pooled/sensitivity/ptdt_${TRAIT}_POOLED_oneproband
+done
+
+
+
+#####
+library(data.table)
+
+out_dir <- "/sc/arion/scratch/asgelz01/ptdt_pooled/sensitivity"
+traits  <- c("MG", "BW", "GD", "PB", "Rubella", "TBI")
+
+results <- lapply(traits, function(trait) {
+
+  f <- file.path(out_dir, paste0("ptdt_", trait, "_POOLED_oneproband.ptdt.result"))
+  lines <- readLines(f)
+
+  proband_mean <- as.numeric(sub("pTDT mean: ([0-9E.+-]+) SD", "\\1", lines[2]))
+  proband_se   <- as.numeric(sub("pTDT SE: ([0-9E.+-]+) SD",   "\\1", lines[3]))
+  proband_p    <- as.numeric(sub("pTDT pvalue: ([0-9E.+-]+)",   "\\1", lines[4]))
+
+  sib_mean <- as.numeric(sub("pTDT mean: ([0-9E.+-]+) SD", "\\1", lines[7]))
+  sib_se   <- as.numeric(sub("pTDT SE: ([0-9E.+-]+) SD",   "\\1", lines[8]))
+  sib_p    <- as.numeric(sub("pTDT pvalue: ([0-9E.+-]+)",   "\\1", lines[9]))
+
+  data.table(
+    trait          = trait,
+    proband_mean   = proband_mean,
+    proband_se     = proband_se,
+    proband_pvalue = proband_p,
+    sibling_mean   = sib_mean,
+    sibling_se     = sib_se,
+    sibling_pvalue = sib_p
+  )
+})
+
+dt <- rbindlist(results)
+dt[, proband_FDR := p.adjust(proband_pvalue, method = "BH")]
+dt[, sibling_FDR := p.adjust(sibling_pvalue, method = "BH")]
+
+print(dt)
+
+fwrite(dt,
+  file = file.path(out_dir, "ptdt_POOLED_oneproband_all_traits.txt"),
+  sep = "\t", quote = FALSE
+)
+
+cat("Saved to:", file.path(out_dir, "ptdt_POOLED_oneproband_all_traits.txt"), "\n")

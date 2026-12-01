@@ -1,0 +1,30 @@
+#!/bin/bash
+#BSUB -J king_unrelated
+#BSUB -P acc_mahjani
+#BSUB -q premium
+#BSUB -n 16
+#BSUB -R "span[hosts=1]"
+#BSUB -R "rusage[mem=32000]"
+#BSUB -M 72000
+#BSUB -W 12:00
+#BSUB -oo king_unrelated.%J.out
+#BSUB -eo king_unrelated.%J.err
+
+module load plink/2.0dev060421
+
+plink2 \
+  --bfile eur_final_rsid \
+  --indep-pairwise 200 50 0.2 \
+  --threads 16 \
+  --out eur_prune
+  
+wc -l eur_prune.prune.in
+  
+plink2 --bfile eur_final_rsid \
+  --extract eur_prune.prune.in \
+  --king-cutoff 0.0442 \
+  --threads 16 --out eur_king
+  
+plink2 --bfile eur_final_rsid \
+  --keep eur_king.king.cutoff.in.id \
+  --make-bed --threads 16 --out eur_unrelated

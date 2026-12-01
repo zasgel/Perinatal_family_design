@@ -1,0 +1,223 @@
+######PRS calculation
+
+gunzip -c TBI.h.tsv.gz | tr -d '\r' | awk '
+BEGIN{FS=OFS="\t"}
+NR==1 { print "SNP","A1","A2","OR","P"; next }
+{
+    if ($9=="" || $9=="NA") next    # rsid
+    if ($3=="" || $3=="NA") next    # effect_allele
+    if ($4=="" || $4=="NA") next    # other_allele
+    if ($5=="" || $5=="NA") next    # odds_ratio
+    if ($8=="" || $8=="NA") next    # p_value
+
+    print $9,$3,$4,$5,$8
+}' > TBI_prscs_sumstats.txt
+
+bsub < PRScs_TBI_EUR.txt
+
+cat output/PRS_TBI_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > TBI_weights_all.txt
+
+
+module load plink/2.0dev060421 
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/eur_final_rsid \
+--threads 8 \
+--score TBI_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_TBI_EUR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/afr_final_rsid \
+--threads 8 \
+--score TBI_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_TBI_AFR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/amr_final_rsid \
+--threads 8 \
+--score TBI_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_TBI_AMR
+
+
+
+gunzip -c Meningitis.h.tsv.gz | tr -d '\r' | awk '
+BEGIN{FS=OFS="\t"}
+NR==1 { print "SNP","A1","A2","BETA","P"; next }
+{
+    if ($20==""  || $20=="NA")  next    # hm_rsid
+    if ($3==""  || $3=="NA")  next    # hm_effect_allele
+    if ($4==""  || $4=="NA")  next    # hm_other_allele
+    if ($5==""  || $5=="NA")  next    # beta
+    if ($8=="" || $8=="NA") next    # p_value
+
+    print $20,$3,$4,$5,$8
+}' > Meningitis_prscs_sumstats.txt
+
+bsub < PRScs_MG_EUR.txt
+
+cat output/PRS_MG_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > MG_weights_all.txt
+
+
+module load plink/2.0dev060421 
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/eur_final_rsid \
+--threads 8 \
+--score MG_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_MG_EUR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/afr_final_rsid \
+--threads 8 \
+--score MG_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_MG_AFR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/amr_final_rsid \
+--threads 8 \
+--score MG_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_MG_AMR
+
+
+
+gunzip -c Birth_weight.h.tsv.gz | \
+awk 'BEGIN{FS=OFS="\t"}
+NR==1{
+  print "SNP","A1","A2","BETA","P"; next }
+{
+    if ($9==""  || $9=="NA")    next
+    if ($3==""  || $3=="NA")    next
+    if ($4==""  || $4=="NA")    next
+    if ($5==""  || $5=="NA")    next
+    if ($8==""  || $8=="NA")    next
+    if ($10=="True")            next   # drop low_confidence
+  print $9,$3,$4,$5,$8
+}' > Birth_weight_prscs_sumstats.txt
+
+bsub < PRScs_BW_EUR.txt
+
+
+cat output/PRS_BW_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > BW_weights_all.txt
+
+
+module load plink/2.0dev060421 
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/eur_final_rsid \
+--threads 8 \
+--score BW_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_BW_EUR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/afr_final_rsid \
+--threads 8 \
+--score BW_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_BW_AFR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/amr_final_rsid \
+--threads 8 \
+--score BW_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_BW_AMR
+
+
+
+gunzip -c Gestational_diabetes.h.tsv.gz | tr -d '\r' | awk '
+BEGIN{FS=OFS="\t"}
+NR==1 { print "SNP","A1","A2","BETA","P"; next }
+{
+    if ($10=="" || $10=="NA") next
+    if ($3==""  || $3=="NA")  next
+    if ($4==""  || $4=="NA")  next
+    if ($5==""  || $5=="NA")  next
+    if ($8==""  || $8=="NA")  next
+    print $10,$3,$4,$5,$8
+}' > Gestational_diabetes_prscs_sumstats.txt
+
+bsub < PRScs_GD_EUR.txt
+
+cat output/PRS_GD_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > GD_weights_all.txt
+
+
+module load plink/2.0dev060421 
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/afr_final_rsid \
+--threads 8 \
+--score GD_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_GD_AFR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/amr_final_rsid \
+--threads 8 \
+--score GD_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_GD_AMR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/eur_final_rsid \
+--threads 8 \
+--score GD_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_GD_EUR
+
+
+gunzip -c Rubella.h.tsv.gz | head -1 | tr '\t' '\n' | nl
+gunzip -c Rubella.h.tsv.gz | tr -d '\r' | awk '
+BEGIN{FS=OFS="\t"}
+NR==1 { print "SNP","A1","A2","BETA","P"; next }
+{
+    if ($9=="" || $9=="NA") next
+    if ($3==""  || $3=="NA")  next
+    if ($4==""  || $4=="NA")  next
+    if ($5==""  || $5=="NA")  next
+    if ($8==""  || $8=="NA")  next
+    print $9,$3,$4,$5,$8
+}' > Rubella_prscs_sumstats.txt
+
+bsub < PRScs_Rubella_EUR.txt
+
+cat output/PRS_Rubella_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > Rubella_weights_all.txt
+
+module load plink/2.0dev060421 
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/afr_final_rsid \
+--threads 8 \
+--score Rubella_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_Rubella_AFR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/amr_final_rsid \
+--threads 8 \
+--score Rubella_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_Rubella_AMR
+
+plink2 \
+--bfile /sc/arion/scratch/asgelz01/eur_final_rsid \
+--threads 8 \
+--score Rubella_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+--out PRS_scores/PRS_Rubella_EUR
+
+
+zcat EGG_Maternal_GWAMA_GAraw.txt.gz | \
+awk 'BEGIN{FS=OFS="\t"}
+NR==1{ print "SNP","A1","A2","BETA","P"; next }
+{
+    if ($3==""||$3=="NA")   next   # RSID
+    if ($5==""||$5=="NA")   next   # EFF -> A1
+    if ($4==""||$4=="NA")   next   # REF -> A2
+    if ($8==""||$8=="NA")   next   # BETA
+    if ($10==""||$10=="NA") next   # PVALUE
+    print $3,$5,$4,$8,$10
+}' > GestDuration_prscs_sumstats.txt
+
+bsub < PRScs_GestDuration_EUR.txt
+
+cat output/PRS_GestDuration_EUR_pst_eff_a1_b0.5_phiauto_chr*.txt > GestDuration_weights_all.txt
+
+module load plink/2.0dev060421 
+
+for ANC in EUR AFR AMR; do
+  plink2 --bfile /sc/arion/scratch/asgelz01/${ANC,,}_final_rsid \
+         --threads 8 \
+         --score GestDuration_weights_all.txt 2 4 6 cols=+scoresums,-scoreavgs \
+         --out PRS_GestDuration_${ANC}
+done
+
+PRS_scores/
